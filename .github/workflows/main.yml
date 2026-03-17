@@ -1,0 +1,726 @@
+import { useState, useEffect, useCallback } from "react";
+
+// ─── CONSTANTS ───────────────────────────────────────────────────────────────
+
+const LEAGUES = ["NBA", "NCAAM", "NHL", "MLB"];
+
+const MOCK_ODDS = {
+  "CHA vs MIA": { dk: { spread: "MIA -4.5", ml: "+165/-195", ou: "224.5" }, fd: { spread: "MIA -5", ml: "+168/-200", ou: "225" } },
+  "WAS vs DET": { dk: { spread: "DET -12", ml: "+450/-620", ou: "218" }, fd: { spread: "DET -11.5", ml: "+440/-600", ou: "217.5" } },
+  "ORL vs OKC": { dk: { spread: "OKC -7", ml: "+240/-295", ou: "220" }, fd: { spread: "OKC -7.5", ml: "+245/-300", ou: "221" } },
+  "NYK vs IND": { dk: { spread: "NYK -14", ml: "+560/-800", ou: "222.5" }, fd: { spread: "NYK -13.5", ml: "+540/-780", ou: "223" } },
+  "MIN vs PHX": { dk: { spread: "MIN -4", ml: "+162/-190", ou: "228" }, fd: { spread: "MIN -3.5", ml: "+158/-185", ou: "228.5" } },
+  "MIL vs CLE": { dk: { spread: "CLE -10", ml: "+380/-500", ou: "226" }, fd: { spread: "CLE -9.5", ml: "+370/-490", ou: "226.5" } },
+};
+
+const MARCH_MADNESS_MATCHUPS = [
+  { id: "mm1", home: "Duke Blue Devils", away: "Siena Saints", homeAbbr: "DUKE", awayAbbr: "SIE", homeProb: 96, seed: [1, 16], time: "Thu Mar 19, 12:50 PM", upset: false },
+  { id: "mm2", home: "North Carolina", away: "VCU Rams", homeAbbr: "UNC", awayAbbr: "VCU", homeProb: 71, seed: [3, 14], time: "Thu Mar 19, 4:50 PM", upset: false },
+  { id: "mm3", home: "Michigan", away: "First Four Winner", homeAbbr: "MICH", awayAbbr: "FF1", homeProb: 78, seed: [5, 12], time: "Thu Mar 19, 5:10 PM", upset: false },
+  { id: "mm4", home: "Ohio State", away: "TCU Horned Frogs", homeAbbr: "OSU", awayAbbr: "TCU", homeProb: 58, seed: [7, 10], time: "Thu Mar 19, 10:15 AM", upset: true },
+  { id: "mm5", home: "Michigan State", away: "N. Dakota State", homeAbbr: "MSU", awayAbbr: "NDSU", homeProb: 82, seed: [4, 13], time: "Thu Mar 19, 2:05 PM", upset: false },
+  { id: "mm6", home: "Arkansas", away: "Hawai'i Warriors", homeAbbr: "ARK", awayAbbr: "HAW", homeProb: 74, seed: [6, 11], time: "Thu Mar 19, 2:25 PM", upset: false },
+  { id: "mm7", home: "Wisconsin Badgers", away: "High Point Panthers", homeAbbr: "WIS", awayAbbr: "HP", homeProb: 88, seed: [2, 15], time: "Thu Mar 19, 11:50 AM", upset: false },
+  { id: "mm8", home: "Louisville", away: "South Florida", homeAbbr: "LOU", awayAbbr: "USF", homeProb: 63, seed: [8, 9], time: "Thu Mar 19, 11:30 AM", upset: true },
+];
+
+// ─── STYLES ──────────────────────────────────────────────────────────────────
+
+const css = `
+  @import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Sans:wght@300;400;500;600&family=JetBrains+Mono:wght@400;600&display=swap');
+
+  :root {
+    --bg: #0a0a08;
+    --surface: #111110;
+    --card: #161614;
+    --border: #252520;
+    --green: #2d6a4f;
+    --green-bright: #52b788;
+    --green-glow: #74c69d;
+    --sand: #c9b99a;
+    --sand-dim: #8a7a65;
+    --red: #c44536;
+    --red-dim: #7a2d22;
+    --white: #f0ede8;
+    --dim: #6b6860;
+    --accent: #d4a853;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--white);
+    font-family: 'DM Sans', sans-serif;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  .app { max-width: 480px; margin: 0 auto; position: relative; min-height: 100vh; }
+
+  /* Header */
+  .header {
+    padding: 16px 20px 12px;
+    background: linear-gradient(180deg, rgba(10,10,8,1) 0%, rgba(10,10,8,0) 100%);
+    position: sticky; top: 0; z-index: 50;
+    backdrop-filter: blur(20px);
+    border-bottom: 1px solid var(--border);
+  }
+  .header-top { display: flex; align-items: center; justify-content: space-between; }
+  .logo { font-family: 'Bebas Neue', sans-serif; font-size: 26px; letter-spacing: 2px; }
+  .logo span { color: var(--green-bright); }
+  .live-badge {
+    display: flex; align-items: center; gap: 5px;
+    background: rgba(196,69,54,0.15); border: 1px solid var(--red-dim);
+    padding: 4px 10px; border-radius: 20px;
+    font-size: 11px; font-weight: 600; color: #e06b5a; letter-spacing: 0.5px;
+  }
+  .live-dot { width: 6px; height: 6px; border-radius: 50%; background: #e06b5a; animation: pulse 1.5s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.3} }
+
+  /* Nav */
+  .nav { display: flex; gap: 6px; padding: 10px 20px 0; overflow-x: auto; scrollbar-width: none; }
+  .nav::-webkit-scrollbar { display: none; }
+  .nav-btn {
+    padding: 6px 14px; border-radius: 20px; border: 1px solid var(--border);
+    background: transparent; color: var(--dim); font-family: 'DM Sans', sans-serif;
+    font-size: 13px; font-weight: 500; cursor: pointer; white-space: nowrap;
+    transition: all 0.2s;
+  }
+  .nav-btn.active { background: var(--green); border-color: var(--green-bright); color: var(--green-glow); }
+  .nav-btn:hover:not(.active) { border-color: var(--sand-dim); color: var(--sand); }
+
+  /* Sections */
+  .section { padding: 20px 20px 0; }
+  .section-label {
+    font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 2px;
+    color: var(--green-bright); text-transform: uppercase; margin-bottom: 14px;
+    display: flex; align-items: center; gap: 8px;
+  }
+  .section-label::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+
+  /* Best Bet Banner */
+  .best-bet-banner {
+    margin: 20px 20px 0;
+    background: linear-gradient(135deg, #0d2818 0%, #0a1f12 50%, #111a0e 100%);
+    border: 1px solid var(--green);
+    border-radius: 16px; padding: 16px;
+    position: relative; overflow: hidden;
+  }
+  .best-bet-banner::before {
+    content: ''; position: absolute; top: -20px; right: -20px;
+    width: 100px; height: 100px;
+    background: radial-gradient(circle, rgba(82,183,136,0.15) 0%, transparent 70%);
+  }
+  .bet-tag {
+    font-size: 10px; font-weight: 600; letter-spacing: 1.5px;
+    color: var(--accent); text-transform: uppercase; margin-bottom: 6px;
+    display: flex; align-items: center; gap: 6px;
+  }
+  .fire { font-size: 14px; }
+  .bet-headline { font-family: 'Bebas Neue', sans-serif; font-size: 22px; letter-spacing: 1px; color: var(--white); line-height: 1.1; }
+  .bet-meta { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+  .confidence-pill {
+    padding: 3px 10px; border-radius: 12px; font-size: 11px; font-weight: 600;
+    background: rgba(82,183,136,0.2); color: var(--green-glow); border: 1px solid rgba(82,183,136,0.3);
+  }
+  .bet-reasoning { font-size: 12px; color: var(--sand-dim); line-height: 1.5; margin-top: 8px; }
+  .bet-loading { color: var(--dim); font-size: 13px; display: flex; align-items: center; gap: 8px; }
+  .spinner { width: 14px; height: 14px; border: 2px solid var(--border); border-top-color: var(--green-bright); border-radius: 50%; animation: spin 0.8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* Game Card */
+  .game-card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 14px; padding: 14px 16px; margin-bottom: 10px;
+    cursor: pointer; transition: all 0.2s; position: relative; overflow: hidden;
+  }
+  .game-card:hover { border-color: var(--green); transform: translateY(-1px); }
+  .game-card.selected { border-color: var(--green-bright); background: #111a10; }
+  .game-card::before {
+    content: ''; position: absolute; left: 0; top: 0; bottom: 0;
+    width: 3px; background: var(--border); border-radius: 3px 0 0 3px; transition: background 0.2s;
+  }
+  .game-card:hover::before, .game-card.selected::before { background: var(--green-bright); }
+
+  .game-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+  .game-league { font-size: 10px; font-weight: 600; letter-spacing: 1px; color: var(--green-bright); text-transform: uppercase; font-family: 'JetBrains Mono', monospace; }
+  .game-time { font-size: 11px; color: var(--dim); font-family: 'JetBrains Mono', monospace; }
+  .game-status-live { font-size: 11px; color: #e06b5a; font-weight: 600; display: flex; align-items: center; gap: 4px; }
+
+  .matchup { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .team { display: flex; align-items: center; gap: 8px; flex: 1; }
+  .team.away { flex-direction: row-reverse; text-align: right; }
+  .team-abbr {
+    font-family: 'Bebas Neue', sans-serif; font-size: 22px; letter-spacing: 1px;
+    color: var(--white); min-width: 44px;
+  }
+  .team-info { display: flex; flex-direction: column; }
+  .team-name { font-size: 12px; font-weight: 500; color: var(--sand); line-height: 1.2; }
+  .home-indicator { font-size: 10px; color: var(--dim); }
+
+  .score-box { text-align: center; min-width: 70px; }
+  .score { font-family: 'Bebas Neue', sans-serif; font-size: 30px; letter-spacing: 2px; color: var(--white); display: flex; align-items: center; gap: 8px; justify-content: center; }
+  .score-sep { color: var(--border); font-size: 20px; }
+  .score-upcoming { font-size: 13px; color: var(--dim); font-family: 'JetBrains Mono', monospace; }
+
+  /* Win prob bar */
+  .prob-bar { display: flex; height: 3px; border-radius: 2px; overflow: hidden; margin-top: 10px; }
+  .prob-home { background: var(--green-bright); transition: width 0.5s; }
+  .prob-away { background: var(--border); flex: 1; }
+
+  /* Odds strip */
+  .odds-strip { display: flex; gap: 6px; margin-top: 10px; }
+  .odds-chip {
+    flex: 1; background: rgba(255,255,255,0.03); border: 1px solid var(--border);
+    border-radius: 8px; padding: 6px 8px;
+  }
+  .odds-platform { font-size: 9px; color: var(--dim); font-weight: 600; letter-spacing: 0.5px; margin-bottom: 3px; }
+  .odds-values { display: flex; flex-direction: column; gap: 2px; }
+  .odds-row { display: flex; justify-content: space-between; font-size: 10px; font-family: 'JetBrains Mono', monospace; }
+  .odds-label { color: var(--dim); }
+  .odds-val { color: var(--sand); font-weight: 600; }
+  .odds-val.best { color: var(--green-glow); }
+
+  /* Detail Panel */
+  .detail-panel {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 16px; padding: 18px; margin: 10px 0;
+    animation: slideDown 0.25s ease;
+  }
+  @keyframes slideDown { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: translateY(0); } }
+
+  .detail-section-title {
+    font-size: 10px; font-weight: 600; letter-spacing: 1.5px;
+    color: var(--sand-dim); text-transform: uppercase; margin: 14px 0 8px;
+    font-family: 'JetBrains Mono', monospace;
+  }
+  .detail-section-title:first-child { margin-top: 0; }
+
+  .ai-box {
+    background: linear-gradient(135deg, #0d1f14, #0a1a0d);
+    border: 1px solid var(--green); border-radius: 12px; padding: 14px;
+  }
+  .ai-box-label { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+  .ai-icon { font-size: 14px; }
+  .ai-title { font-size: 10px; font-weight: 600; letter-spacing: 1px; color: var(--green-bright); text-transform: uppercase; }
+  .ai-text { font-size: 13px; color: var(--sand); line-height: 1.6; }
+  .ai-text.loading { color: var(--dim); display: flex; align-items: center; gap: 8px; font-size: 12px; }
+
+  .best-bet-tag {
+    display: inline-flex; align-items: center; gap: 6px;
+    background: rgba(212,168,83,0.15); border: 1px solid rgba(212,168,83,0.3);
+    border-radius: 8px; padding: 8px 12px; margin-top: 10px;
+  }
+  .best-bet-tag-text { font-size: 12px; font-weight: 600; color: var(--accent); }
+
+  /* March Madness */
+  .mm-card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 14px; padding: 14px 16px; margin-bottom: 10px;
+    cursor: pointer; transition: all 0.2s;
+  }
+  .mm-card:hover { border-color: var(--accent); }
+  .mm-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+  .seed-badge {
+    font-size: 10px; font-family: 'JetBrains Mono', monospace; font-weight: 600;
+    background: rgba(255,255,255,0.05); border: 1px solid var(--border);
+    border-radius: 4px; padding: 2px 6px; color: var(--dim);
+  }
+  .seed-badge.top { color: var(--accent); border-color: rgba(212,168,83,0.3); background: rgba(212,168,83,0.08); }
+  .upset-alert {
+    display: flex; align-items: center; gap: 4px;
+    font-size: 10px; font-weight: 600; color: #e06b5a;
+    background: rgba(196,69,54,0.1); border: 1px solid var(--red-dim);
+    border-radius: 20px; padding: 3px 8px;
+  }
+
+  .mm-matchup { display: flex; align-items: center; gap: 10px; }
+  .mm-team { flex: 1; }
+  .mm-abbr { font-family: 'Bebas Neue', sans-serif; font-size: 20px; color: var(--white); }
+  .mm-name { font-size: 11px; color: var(--sand-dim); }
+  .mm-vs { font-family: 'Bebas Neue', sans-serif; font-size: 16px; color: var(--dim); }
+
+  .win-prob-bar { display: flex; height: 4px; border-radius: 2px; overflow: hidden; margin-top: 12px; }
+  .win-prob-fill { background: linear-gradient(90deg, var(--green), var(--green-bright)); transition: width 0.5s; }
+  .win-prob-rest { background: var(--border); flex: 1; }
+
+  .win-prob-labels { display: flex; justify-content: space-between; margin-top: 4px; }
+  .win-prob-pct { font-size: 11px; font-family: 'JetBrains Mono', monospace; font-weight: 600; color: var(--green-bright); }
+  .win-prob-pct.away { color: var(--dim); }
+
+  /* Bottom Nav */
+  .bottom-nav {
+    position: sticky; bottom: 0; background: rgba(10,10,8,0.95);
+    backdrop-filter: blur(20px); border-top: 1px solid var(--border);
+    display: flex; padding: 12px 20px 20px; gap: 0;
+  }
+  .bottom-nav-btn {
+    flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px;
+    background: none; border: none; cursor: pointer; padding: 6px;
+    transition: all 0.2s;
+  }
+  .bottom-nav-icon { font-size: 20px; }
+  .bottom-nav-label { font-size: 10px; font-weight: 500; color: var(--dim); letter-spacing: 0.3px; }
+  .bottom-nav-btn.active .bottom-nav-label { color: var(--green-bright); }
+  .bottom-nav-btn.active .bottom-nav-icon { filter: drop-shadow(0 0 6px var(--green-bright)); }
+
+  /* Scrollable content */
+  .scroll-content { padding-bottom: 100px; }
+
+  /* Stats row in detail */
+  .stats-row { display: flex; gap: 8px; margin-bottom: 6px; }
+  .stat-item { flex: 1; background: rgba(255,255,255,0.03); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
+  .stat-label { font-size: 10px; color: var(--dim); margin-bottom: 2px; }
+  .stat-value { font-size: 14px; font-weight: 600; color: var(--white); font-family: 'JetBrains Mono', monospace; }
+
+  /* Trending section */
+  .trending-card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; margin-bottom: 8px; display: flex; align-items: center; gap: 12px; }
+  .trending-rank { font-family: 'Bebas Neue', sans-serif; font-size: 22px; color: var(--border); min-width: 24px; }
+  .trending-info { flex: 1; }
+  .trending-pick { font-size: 14px; font-weight: 500; color: var(--white); }
+  .trending-meta { font-size: 11px; color: var(--dim); margin-top: 2px; }
+  .trending-action { font-size: 10px; font-weight: 600; color: var(--green-bright); letter-spacing: 0.5px; }
+
+  /* Tabs */
+  .tabs { display: flex; gap: 4px; margin: 16px 20px 0; }
+  .tab { flex: 1; padding: 8px; border-radius: 8px; border: 1px solid var(--border); background: transparent; color: var(--dim); font-family: 'DM Sans', sans-serif; font-size: 12px; font-weight: 500; cursor: pointer; transition: all 0.2s; text-align: center; }
+  .tab.active { background: var(--green); border-color: var(--green-bright); color: var(--green-glow); }
+
+  /* Empty state */
+  .empty { text-align: center; padding: 40px 20px; color: var(--dim); font-size: 14px; }
+  .empty-icon { font-size: 32px; margin-bottom: 10px; }
+`;
+
+// ─── COMPONENTS ──────────────────────────────────────────────────────────────
+
+function GameCard({ game, league, selected, onSelect, aiPrediction, loadingPrediction }) {
+  const isScheduled = game.status === "scheduled";
+  const isClosed = game.status === "closed";
+  const homeTeam = game.teams[game.home];
+  const awayTeam = game.teams[game.away];
+  const oddsKey = `${game.away} vs ${game.home}`;
+  const odds = MOCK_ODDS[oddsKey] || MOCK_ODDS[Object.keys(MOCK_ODDS).find(k => k.includes(game.home) || k.includes(game.away))] || null;
+  const homeProb = game.win_probability?.[game.home];
+  const awayProb = game.win_probability?.[game.away];
+
+  return (
+    <div className={`game-card${selected ? " selected" : ""}`} onClick={onSelect}>
+      <div className="game-header">
+        <span className="game-league">{league}</span>
+        {isClosed ? (
+          <span className="game-time">Final</span>
+        ) : isScheduled ? (
+          <span className="game-time">{game.local_start?.split(", ")[1] || "TBD"}</span>
+        ) : (
+          <span className="game-status-live"><span className="live-dot" />LIVE</span>
+        )}
+      </div>
+
+      <div className="matchup">
+        <div className="team">
+          <div>
+            <div className="team-abbr">{awayTeam?.abbreviation || game.away}</div>
+            <div className="team-name">{awayTeam?.name || game.away}</div>
+            <div className="home-indicator">Away</div>
+          </div>
+        </div>
+
+        <div className="score-box">
+          {isClosed || game.score ? (
+            <div className="score">
+              <span>{game.score?.[game.away] ?? "—"}</span>
+              <span className="score-sep">:</span>
+              <span>{game.score?.[game.home] ?? "—"}</span>
+            </div>
+          ) : (
+            <div className="score-upcoming">VS</div>
+          )}
+        </div>
+
+        <div className="team away">
+          <div>
+            <div className="team-abbr">{homeTeam?.abbreviation || game.home}</div>
+            <div className="team-name">{homeTeam?.name || game.home}</div>
+            <div className="home-indicator">Home</div>
+          </div>
+        </div>
+      </div>
+
+      {homeProb && awayProb && (
+        <div className="prob-bar">
+          <div className="prob-home" style={{ width: `${homeProb}%` }} />
+          <div className="prob-away" />
+        </div>
+      )}
+
+      {odds && (
+        <div className="odds-strip">
+          {["dk", "fd"].map(platform => (
+            <div className="odds-chip" key={platform}>
+              <div className="odds-platform">{platform === "dk" ? "DraftKings" : "FanDuel"}</div>
+              <div className="odds-values">
+                <div className="odds-row"><span className="odds-label">SPR</span><span className="odds-val">{odds[platform].spread}</span></div>
+                <div className="odds-row"><span className="odds-label">O/U</span><span className="odds-val best">{odds[platform].ou}</span></div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {selected && (
+        <div className="detail-panel" onClick={e => e.stopPropagation()}>
+          <div className="detail-section-title">AI Analysis</div>
+          <div className="ai-box">
+            <div className="ai-box-label">
+              <span className="ai-icon">🤖</span>
+              <span className="ai-title">Edge Sports AI Prediction</span>
+            </div>
+            {loadingPrediction ? (
+              <div className="ai-text loading"><div className="spinner" /> Analyzing matchup...</div>
+            ) : aiPrediction ? (
+              <>
+                <div className="ai-text">{aiPrediction.analysis}</div>
+                <div className="best-bet-tag">
+                  <span>🏆</span>
+                  <span className="best-bet-tag-text">{aiPrediction.bestBet}</span>
+                </div>
+              </>
+            ) : (
+              <div className="ai-text" style={{ color: "var(--dim)" }}>Click to load analysis</div>
+            )}
+          </div>
+
+          {homeProb && awayProb && (
+            <>
+              <div className="detail-section-title">Win Probability</div>
+              <div className="stats-row">
+                <div className="stat-item">
+                  <div className="stat-label">{awayTeam?.abbreviation}</div>
+                  <div className="stat-value">{awayProb?.toFixed(0)}%</div>
+                </div>
+                <div className="stat-item">
+                  <div className="stat-label">{homeTeam?.abbreviation}</div>
+                  <div className="stat-value">{homeProb?.toFixed(0)}%</div>
+                </div>
+              </div>
+            </>
+          )}
+
+          {odds && (
+            <>
+              <div className="detail-section-title">Full Odds Comparison</div>
+              <div className="stats-row">
+                <div className="stat-item">
+                  <div className="stat-label">DraftKings ML</div>
+                  <div className="stat-value" style={{ fontSize: 12 }}>{odds.dk.ml}</div>
+                </div>
+                <div className="stat-item">
+                  <div className="stat-label">FanDuel ML</div>
+                  <div className="stat-value" style={{ fontSize: 12 }}>{odds.fd.ml}</div>
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function MarchMadnessCard({ game, aiAnalysis, loadingAnalysis, onAnalyze }) {
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <div className="mm-card" onClick={() => { setExpanded(!expanded); if (!expanded) onAnalyze(game); }}>
+      <div className="mm-header">
+        <div style={{ display: "flex", gap: 6 }}>
+          <span className={`seed-badge${game.seed[0] <= 3 ? " top" : ""}`}>#{game.seed[0]}</span>
+          <span className="seed-badge">#{game.seed[1]}</span>
+        </div>
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <span style={{ fontSize: 11, color: "var(--dim)" }}>{game.time}</span>
+          {game.upset && <span className="upset-alert">🚨 UPSET ALERT</span>}
+        </div>
+      </div>
+
+      <div className="mm-matchup">
+        <div className="mm-team">
+          <div className="mm-abbr">{game.homeAbbr}</div>
+          <div className="mm-name">{game.home}</div>
+        </div>
+        <div className="mm-vs">VS</div>
+        <div className="mm-team" style={{ textAlign: "right" }}>
+          <div className="mm-abbr">{game.awayAbbr}</div>
+          <div className="mm-name">{game.away}</div>
+        </div>
+      </div>
+
+      <div className="win-prob-bar">
+        <div className="win-prob-fill" style={{ width: `${game.homeProb}%` }} />
+        <div className="win-prob-rest" />
+      </div>
+      <div className="win-prob-labels">
+        <span className="win-prob-pct">{game.homeProb}% {game.homeAbbr}</span>
+        <span className="win-prob-pct away">{100 - game.homeProb}% {game.awayAbbr}</span>
+      </div>
+
+      {expanded && (
+        <div className="detail-panel" onClick={e => e.stopPropagation()}>
+          <div className="ai-box">
+            <div className="ai-box-label">
+              <span className="ai-icon">🏀</span>
+              <span className="ai-title">Tournament Analysis</span>
+            </div>
+            {loadingAnalysis ? (
+              <div className="ai-text loading"><div className="spinner" /> Analyzing matchup...</div>
+            ) : aiAnalysis ? (
+              <div className="ai-text">{aiAnalysis}</div>
+            ) : (
+              <div className="ai-text loading"><div className="spinner" /> Loading...</div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── MAIN APP ─────────────────────────────────────────────────────────────────
+
+export default function EdgeSportsAI() {
+  const [activeTab, setActiveTab] = useState("games");
+  const [leagueFilter, setLeagueFilter] = useState("NBA");
+  const [selectedGameId, setSelectedGameId] = useState(null);
+  const [aiPredictions, setAiPredictions] = useState({});
+  const [loadingPredictions, setLoadingPredictions] = useState({});
+  const [bestBet, setBestBet] = useState(null);
+  const [bestBetLoading, setBestBetLoading] = useState(false);
+  const [mmAnalyses, setMmAnalyses] = useState({});
+  const [mmLoading, setMmLoading] = useState({});
+
+  const nbaGames = [
+    { id: "11d40691", status: "scheduled", home: "CHA", away: "MIA", teams: { CHA: { name: "Charlotte Hornets", abbreviation: "CHA" }, MIA: { name: "Miami Heat", abbreviation: "MIA" } }, win_probability: { CHA: 60.8, MIA: 39.2 }, local_start: "Tue Mar 17, 5:00 PM" },
+    { id: "342224b8", status: "scheduled", home: "WAS", away: "DET", teams: { WAS: { name: "Washington Wizards", abbreviation: "WAS" }, DET: { name: "Detroit Pistons", abbreviation: "DET" } }, win_probability: { WAS: 7.3, DET: 92.7 }, local_start: "Tue Mar 17, 5:00 PM" },
+    { id: "571aeaf3", status: "scheduled", home: "ORL", away: "OKC", teams: { ORL: { name: "Orlando Magic", abbreviation: "ORL" }, OKC: { name: "Oklahoma City Thunder", abbreviation: "OKC" } }, win_probability: { ORL: 20.7, OKC: 79.3 }, local_start: "Tue Mar 17, 5:00 PM" },
+    { id: "19a42b98", status: "scheduled", home: "NYK", away: "IND", teams: { NYK: { name: "New York Knicks", abbreviation: "NYK" }, IND: { name: "Indiana Pacers", abbreviation: "IND" } }, win_probability: { NYK: 91, IND: 9 }, local_start: "Tue Mar 17, 5:30 PM" },
+    { id: "6a25b46a", status: "scheduled", home: "MIN", away: "PHX", teams: { MIN: { name: "Minnesota Timberwolves", abbreviation: "MIN" }, PHX: { name: "Phoenix Suns", abbreviation: "PHX" } }, win_probability: { MIN: 62.4, PHX: 37.6 }, local_start: "Tue Mar 17, 6:00 PM" },
+    { id: "db18a69e", status: "scheduled", home: "MIL", away: "CLE", teams: { MIL: { name: "Milwaukee Bucks", abbreviation: "MIL" }, CLE: { name: "Cleveland Cavaliers", abbreviation: "CLE" } }, win_probability: { MIL: 19.8, CLE: 80.2 }, local_start: "Tue Mar 17, 6:00 PM" },
+  ];
+
+  const ncaamGames = [
+    { id: "02ec8855", status: "scheduled", home: "WICH", away: "WYO", teams: { WICH: { name: "Wichita State Shockers", abbreviation: "WICH" }, WYO: { name: "Wyoming Cowboys", abbreviation: "WYO" } }, local_start: "Tue Mar 17, 5:00 PM" },
+    { id: "d553d09e", status: "scheduled", home: "NCST", away: "TEX", teams: { NCST: { name: "NC State Wolfpack", abbreviation: "NCST" }, TEX: { name: "Texas Longhorns", abbreviation: "TEX" } }, local_start: "Tue Mar 17, 7:15 PM" },
+    { id: "91434c78", status: "scheduled", home: "AUB", away: "USA", teams: { AUB: { name: "Auburn Tigers", abbreviation: "AUB" }, USA: { name: "South Alabama Jaguars", abbreviation: "USA" } }, local_start: "Tue Mar 17, 8:00 PM" },
+  ];
+
+  const recentNBA = [
+    { id: "22b269f3", status: "closed", home: "NYK", away: "GSW", teams: { NYK: { name: "New York Knicks", abbreviation: "NYK" }, GSW: { name: "Golden State Warriors", abbreviation: "GSW" } }, score: { NYK: 110, GSW: 107 }, local_start: "Sun Mar 15, 6:00 PM" },
+    { id: "c0c38e63", status: "closed", home: "BOS", away: "PHX", teams: { BOS: { name: "Boston Celtics", abbreviation: "BOS" }, PHX: { name: "Phoenix Suns", abbreviation: "PHX" } }, score: { BOS: 120, PHX: 112 }, local_start: "Mon Mar 16, 5:30 PM" },
+    { id: "4d7ac83f", status: "closed", home: "HOU", away: "LAL", teams: { HOU: { name: "Houston Rockets", abbreviation: "HOU" }, LAL: { name: "Los Angeles Lakers", abbreviation: "LAL" } }, score: { HOU: 92, LAL: 100 }, local_start: "Mon Mar 16, 7:30 PM" },
+  ];
+
+  const displayGames = leagueFilter === "NBA"
+    ? nbaGames
+    : leagueFilter === "NCAAM"
+    ? ncaamGames
+    : [];
+
+  const callAI = useCallback(async (prompt) => {
+    const response = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: "claude-sonnet-4-20250514",
+        max_tokens: 1000,
+        messages: [{ role: "user", content: prompt }],
+        system: "You are Edge Sports AI, an elite sports betting analyst. Be concise, data-driven, and direct. No fluff. Use sharp insights. Respond in 2-3 sentences max unless analyzing a full matchup."
+      })
+    });
+    const data = await response.json();
+    return data.content?.[0]?.text || "";
+  }, []);
+
+  // Load Best Bet of the Day on mount
+  useEffect(() => {
+    setBestBetLoading(true);
+    callAI(
+      "Today is March 17, 2026. NBA games today: NYK (91%) vs IND, DET (92.7%) vs WAS, OKC (79.3%) vs ORL, CLE (80.2%) vs MIL, MIN (62.4%) vs PHX, MIA (39.2%) at CHA (60.8%). Pick ONE best bet for today considering win probabilities, home/away edge, and value. Format: {pick}: {1 sentence sharp reasoning}. Start with the pick."
+    ).then(text => {
+      setBestBet(text);
+      setBestBetLoading(false);
+    }).catch(() => { setBestBetLoading(false); });
+  }, [callAI]);
+
+  const handleGameSelect = useCallback(async (gameId, game) => {
+    const newId = selectedGameId === gameId ? null : gameId;
+    setSelectedGameId(newId);
+    if (newId && !aiPredictions[gameId]) {
+      setLoadingPredictions(p => ({ ...p, [gameId]: true }));
+      try {
+        const away = game.teams[game.away]?.name || game.away;
+        const home = game.teams[game.home]?.name || game.home;
+        const homeProb = game.win_probability?.[game.home];
+        const awayProb = game.win_probability?.[game.away];
+        const text = await callAI(
+          `Analyze: ${away} @ ${home}. Win probability: ${home} ${homeProb?.toFixed(0) || "?"}%, ${away} ${awayProb?.toFixed(0) || "?"}%. Game date: March 17, 2026. Give a sharp 2-sentence analysis and one best bet recommendation. Then provide a "Best Bet:" line.`
+        );
+        const parts = text.split("Best Bet:");
+        setAiPredictions(p => ({
+          ...p,
+          [gameId]: {
+            analysis: parts[0]?.trim(),
+            bestBet: parts[1]?.trim() || `${homeProb > 50 ? home : away} to win`
+          }
+        }));
+      } catch (e) {}
+      setLoadingPredictions(p => ({ ...p, [gameId]: false }));
+    }
+  }, [selectedGameId, aiPredictions, callAI]);
+
+  const handleMMAnalyze = useCallback(async (game) => {
+    if (mmAnalyses[game.id]) return;
+    setMmLoading(p => ({ ...p, [game.id]: true }));
+    try {
+      const text = await callAI(
+        `March Madness 2026: #${game.seed[0]} ${game.home} vs #${game.seed[1]} ${game.away}. Home win probability: ${game.homeProb}%. ${game.upset ? "This is flagged as an upset risk." : ""} Provide a 2-sentence tournament analysis covering strengths, matchup dynamics, and tournament experience.`
+      );
+      setMmAnalyses(p => ({ ...p, [game.id]: text }));
+    } catch (e) {}
+    setMmLoading(p => ({ ...p, [game.id]: false }));
+  }, [mmAnalyses, callAI]);
+
+  const trendingPicks = [
+    { rank: 1, pick: "OKC -7 vs ORL", meta: "79% win probability · Sharp money flowing", action: "67% of bets" },
+    { rank: 2, pick: "DET -12 vs WAS", meta: "92% model edge · Public & sharp aligned", action: "81% of bets" },
+    { rank: 3, pick: "NYK -13.5 vs IND", meta: "91% win prob · Historic home advantage", action: "74% of bets" },
+    { rank: 4, pick: "CLE -9.5 @ MIL", meta: "80% model edge · CLE on 5-game win streak", action: "61% of bets" },
+  ];
+
+  return (
+    <>
+      <style>{css}</style>
+      <div className="app">
+        {/* Header */}
+        <div className="header">
+          <div className="header-top">
+            <div className="logo">EDGE<span>SPORTS</span> AI</div>
+            <div className="live-badge"><span className="live-dot" />LIVE DATA</div>
+          </div>
+          <div className="nav">
+            {["Games", "March Madness 🏀", "Trending", "Recent"].map(t => (
+              <button key={t} className={`nav-btn${activeTab === t.split(" ")[0].toLowerCase() ? " active" : ""}`}
+                onClick={() => setActiveTab(t.split(" ")[0].toLowerCase())}>
+                {t}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="scroll-content">
+          {/* Best Bet Banner */}
+          {(activeTab === "games" || activeTab === "trending") && (
+            <div className="best-bet-banner">
+              <div className="bet-tag"><span className="fire">🔥</span> BEST BET OF THE DAY</div>
+              {bestBetLoading ? (
+                <div className="bet-loading"><div className="spinner" /> Analyzing today's slate...</div>
+              ) : bestBet ? (
+                <>
+                  <div className="bet-headline">{bestBet.split(":")[0]}</div>
+                  <div className="bet-meta">
+                    <span className="confidence-pill">AI HIGH CONFIDENCE</span>
+                  </div>
+                  <div className="bet-reasoning">{bestBet.split(":").slice(1).join(":").trim()}</div>
+                </>
+              ) : null}
+            </div>
+          )}
+
+          {/* Games Tab */}
+          {activeTab === "games" && (
+            <>
+              <div className="tabs">
+                {["NBA", "NCAAM", "NHL", "MLB"].map(l => (
+                  <button key={l} className={`tab${leagueFilter === l ? " active" : ""}`} onClick={() => { setLeagueFilter(l); setSelectedGameId(null); }}>{l}</button>
+                ))}
+              </div>
+              <div className="section">
+                <div className="section-label">Upcoming Games · Mar 17</div>
+                {displayGames.length > 0 ? displayGames.map(g => (
+                  <GameCard key={g.id} game={g} league={leagueFilter}
+                    selected={selectedGameId === g.id}
+                    onSelect={() => handleGameSelect(g.id, g)}
+                    aiPrediction={aiPredictions[g.id]}
+                    loadingPrediction={loadingPredictions[g.id]}
+                  />
+                )) : (
+                  <div className="empty"><div className="empty-icon">🏒</div>No {leagueFilter} games found for today. Check back soon.</div>
+                )}
+              </div>
+            </>
+          )}
+
+          {/* March Madness Tab */}
+          {activeTab === "march" && (
+            <div className="section">
+              <div className="section-label">NCAA Tournament · First Round · Mar 19</div>
+              {MARCH_MADNESS_MATCHUPS.map(g => (
+                <MarchMadnessCard key={g.id} game={g}
+                  aiAnalysis={mmAnalyses[g.id]}
+                  loadingAnalysis={mmLoading[g.id]}
+                  onAnalyze={handleMMAnalyze}
+                />
+              ))}
+            </div>
+          )}
+
+          {/* Trending Tab */}
+          {activeTab === "trending" && (
+            <div className="section">
+              <div className="section-label">Sharp Money · Top Picks Today</div>
+              {trendingPicks.map(p => (
+                <div className="trending-card" key={p.rank}>
+                  <div className="trending-rank">#{p.rank}</div>
+                  <div className="trending-info">
+                    <div className="trending-pick">{p.pick}</div>
+                    <div className="trending-meta">{p.meta}</div>
+                  </div>
+                  <div className="trending-action">{p.action}</div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Recent Tab */}
+          {activeTab === "recent" && (
+            <div className="section">
+              <div className="section-label">Recent Results · NBA</div>
+              {recentNBA.map(g => (
+                <GameCard key={g.id} game={g} league="NBA"
+                  selected={selectedGameId === g.id}
+                  onSelect={() => handleGameSelect(g.id, g)}
+                  aiPrediction={aiPredictions[g.id]}
+                  loadingPrediction={loadingPredictions[g.id]}
+                />
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Bottom Nav */}
+        <div className="bottom-nav">
+          {[
+            { id: "games", icon: "🏟", label: "Games" },
+            { id: "march", icon: "🏀", label: "Madness" },
+            { id: "trending", icon: "📈", label: "Trending" },
+            { id: "recent", icon: "🕐", label: "Recent" },
+          ].map(n => (
+            <button key={n.id} className={`bottom-nav-btn${activeTab === n.id ? " active" : ""}`} onClick={() => setActiveTab(n.id)}>
+              <span className="bottom-nav-icon">{n.icon}</span>
+              <span className="bottom-nav-label">{n.label}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+    </>
+  );
+}
